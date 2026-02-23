@@ -1,0 +1,15 @@
+[package]
+name = "frizbee_rs"
+version = "0.1.0"
+edition = "2024"
+
+[lib]
+crate-type = ["cdylib"]
+name = "frizbee_rs"
+
+[dependencies]
+frizbee = "0.8"
+pyo3 = { version = "0.28.2", features = [
+  "extension-module",
+  "generate-import-lib",
+] }
