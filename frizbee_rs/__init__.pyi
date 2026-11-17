@@ -1,3 +1,5 @@
+from typing import Literal
+
 class Scoring:
     """Scoring parameters for the Smith-Waterman fuzzy matching algorithm."""
 
@@ -33,7 +35,6 @@ class Scoring:
         delimiter_bonus: int | None = None,
     ) -> None:
         """Create a Scoring config. All parameters default to frizbee's defaults."""
-        ...
 
 class Config:
     """Configuration for fuzzy matching."""
@@ -44,15 +45,27 @@ class Config:
     """Whether to sort results by score (descending)."""
     scoring: Scoring
     """Scoring parameters for the algorithm."""
+    casing: Literal["ignore", "smart", "respect"]
+    """Case handling. 'smart' respects case only if the needle contains uppercase."""
+    unicode: Literal["ignore", "smart", "always"]
+    """Unicode handling. 'smart' uses unicode matching only for non-ASCII needles."""
+    matching: Literal["fuzzy", "exact", "prefix", "suffix", "substring"]
+    """Matching mode. Only 'fuzzy' supports typos."""
 
     def __init__(
         self,
         max_typos: int | None = 0,
         sort: bool = True,
         scoring: Scoring | None = None,
+        casing: Literal["ignore", "smart", "respect"] = "ignore",
+        unicode: Literal["ignore", "smart", "always"] = "smart",
+        matching: Literal["fuzzy", "exact", "prefix", "suffix", "substring"] = "fuzzy",
     ) -> None:
-        """Create a Config. Defaults match frizbee's defaults (max_typos=0, sort=True)."""
-        ...
+        """Create a Config.
+
+        Raises:
+            ValueError: If casing, unicode or matching is not a valid option.
+        """
 
 class Match:
     """A single fuzzy match result."""
@@ -81,27 +94,22 @@ class Matcher:
 
     def __init__(self, needle: str, config: Config | None = None) -> None:
         """Create a new Matcher for the given needle."""
-        ...
     def set_needle(self, needle: str) -> None:
         """Update the needle to match against."""
-        ...
     def set_config(self, config: Config) -> None:
         """Update the matching configuration."""
-        ...
     def match_list(self, haystacks: list[str]) -> list[Match]:
         """Match the needle against a list of haystacks.
 
         Returns a list of Match objects for items that matched.
         Results are sorted by score (descending) if config.sort is True.
         """
-        ...
     def match_list_indices(self, haystacks: list[str]) -> list[MatchIndices]:
         """Match the needle against a list of haystacks, returning match indices.
 
         Returns a list of MatchIndices objects with the positions of matched characters.
         Results are sorted by score (descending) if config.sort is True.
         """
-        ...
 
 def match_list(
     needle: str,
@@ -118,7 +126,6 @@ def match_list(
         haystacks: List of strings to match against.
         config: Optional matching configuration.
     """
-    ...
 
 def match_list_indices(
     needle: str,
@@ -134,7 +141,6 @@ def match_list_indices(
         haystacks: List of strings to match against.
         config: Optional matching configuration.
     """
-    ...
 
 def match_list_parallel(
     needle: str,
@@ -152,4 +158,3 @@ def match_list_parallel(
         config: Optional matching configuration.
         threads: Number of threads to use. Defaults to available parallelism.
     """
-    ...

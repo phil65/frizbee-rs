@@ -8,8 +8,8 @@ crate-type = ["cdylib"]
 name = "frizbee_rs"
 
 [dependencies]
-frizbee = "0.8"
-pyo3 = { version = "0.28.2", features = [
+frizbee = "0.13"
+pyo3 = { version = "0.30.1", features = [
   "extension-module",
   "generate-import-lib",
 ] }

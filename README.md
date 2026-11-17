@@ -1,5 +1,23 @@
 # frizbee-rs
 
+> [!WARNING]
+> **This project is deprecated and archived.** frizbee now ships official Python bindings
+> (since v0.13), maintained upstream. Please use those instead:
+>
+> ```bash
+> pip install frizbee
+> ```
+>
+> ```python
+> import frizbee
+>
+> matcher = frizbee.Matcher("fBr", max_typos=1, casing="smart")
+> matches = matcher.match(["fooBar", "foo_bar", "prelude"])
+> ```
+>
+> See [saghen/frizbee/bindings/frizbee-py](https://github.com/saghen/frizbee/tree/main/bindings/frizbee-py) for docs.
+> Note the API differs from `frizbee-rs` (e.g. `Matcher.match` instead of `match_list`, config passed as keyword arguments).
+
 Python bindings for [frizbee](https://github.com/saghen/frizbee), a fast SIMD fuzzy string matcher written in Rust.
 
 Frizbee uses Smith-Waterman with affine gaps for typo-resistant fuzzy matching, similar to FZF/FZY but faster. In benchmarks it outperforms [nucleo](https://github.com/helix-editor/nucleo) by ~1.7x and [fzf](https://github.com/junegunn/fzf) by ~7x.
@@ -67,13 +85,16 @@ m.set_needle("bar")  # change needle
 m.set_config(frizbee_rs.Config(max_typos=1))  # change config
 ```
 
-#### `Config(max_typos=0, sort=True, scoring=None)`
+#### `Config(max_typos=0, sort=True, scoring=None, casing="ignore", unicode="smart", matching="fuzzy")`
 
 | Parameter   | Default | Description                                                     |
 |-------------|---------|-----------------------------------------------------------------|
 | `max_typos` | `0`     | Max missing chars before filtering out. `None` = unlimited.     |
 | `sort`      | `True`  | Sort results by score (descending).                             |
 | `scoring`   | default | `Scoring` instance for fine-grained control.                    |
+| `casing`    | `"ignore"` | `"ignore"`, `"smart"` (case-sensitive if needle has uppercase), or `"respect"`. |
+| `unicode`   | `"smart"`  | `"ignore"`, `"smart"` (unicode-aware for non-ASCII needles), or `"always"`. |
+| `matching`  | `"fuzzy"`  | `"fuzzy"`, `"exact"`, `"prefix"`, `"suffix"`, or `"substring"`. Only fuzzy supports typos. |
 
 ```python
 # Allow typos
@@ -81,6 +102,9 @@ cfg = frizbee_rs.Config(max_typos=2)
 
 # Disable sorting
 cfg = frizbee_rs.Config(sort=False)
+
+# Smart case + prefix-only matching
+cfg = frizbee_rs.Config(casing="smart", matching="prefix")
 ```
 
 #### `Scoring(...)`

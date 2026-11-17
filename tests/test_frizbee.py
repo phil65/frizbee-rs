@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import pytest
+
 import frizbee_rs
 
 
@@ -118,6 +120,35 @@ class TestConfig:
         r = repr(cfg)
         assert "Config" in r
         assert "max_typos" in r
+
+    def test_new_option_defaults(self):
+        cfg = frizbee_rs.Config()
+        assert cfg.casing == "ignore"
+        assert cfg.unicode == "smart"
+        assert cfg.matching == "fuzzy"
+
+    def test_casing_smart(self):
+        cfg = frizbee_rs.Config(casing="smart")
+        results = frizbee_rs.match_list("fBr", ["fooBar", "foo_bar"], config=cfg)
+        assert [r.index for r in results] == [0]
+
+    def test_matching_prefix(self):
+        cfg = frizbee_rs.Config(matching="prefix")
+        results = frizbee_rs.match_list("foo", ["foobar", "barfoo"], config=cfg)
+        assert [r.index for r in results] == [0]
+
+    def test_matching_substring(self):
+        cfg = frizbee_rs.Config(matching="substring")
+        results = frizbee_rs.match_list("oba", ["foobar", "fxoxbxa"], config=cfg)
+        assert [r.index for r in results] == [0]
+
+    def test_invalid_option(self):
+        with pytest.raises(ValueError):
+            frizbee_rs.Config(casing="nope")
+        with pytest.raises(ValueError):
+            frizbee_rs.Config(matching="nope")
+        with pytest.raises(ValueError):
+            frizbee_rs.Config(unicode="nope")
 
 
 class TestScoring:

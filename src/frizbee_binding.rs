@@ -1,3 +1,4 @@
+use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 
 // ── Scoring ──────────────────────────────────────────────────────────
@@ -39,6 +40,7 @@ impl PyScoring {
         exact_match_bonus = None,
         delimiter_bonus = None,
     ))]
+    #[allow(clippy::too_many_arguments)]
     fn new(
         match_score: Option<u16>,
         mismatch_penalty: Option<u16>,
@@ -100,6 +102,41 @@ impl From<&PyScoring> for frizbee::Scoring {
 
 // ── Config ───────────────────────────────────────────────────────────
 
+fn parse_casing(s: &str) -> PyResult<frizbee::CaseMatching> {
+    match s {
+        "ignore" => Ok(frizbee::CaseMatching::Ignore),
+        "smart" => Ok(frizbee::CaseMatching::Smart),
+        "respect" => Ok(frizbee::CaseMatching::Respect),
+        _ => Err(PyValueError::new_err(format!(
+            "invalid casing {s:?}, expected 'ignore', 'smart' or 'respect'"
+        ))),
+    }
+}
+
+fn parse_unicode(s: &str) -> PyResult<frizbee::UnicodeMatching> {
+    match s {
+        "ignore" => Ok(frizbee::UnicodeMatching::Ignore),
+        "smart" => Ok(frizbee::UnicodeMatching::Smart),
+        "always" => Ok(frizbee::UnicodeMatching::Always),
+        _ => Err(PyValueError::new_err(format!(
+            "invalid unicode {s:?}, expected 'ignore', 'smart' or 'always'"
+        ))),
+    }
+}
+
+fn parse_matching(s: &str) -> PyResult<frizbee::Matching> {
+    match s {
+        "fuzzy" => Ok(frizbee::Matching::Fuzzy),
+        "exact" => Ok(frizbee::Matching::Exact),
+        "prefix" => Ok(frizbee::Matching::Prefix),
+        "suffix" => Ok(frizbee::Matching::Suffix),
+        "substring" => Ok(frizbee::Matching::Substring),
+        _ => Err(PyValueError::new_err(format!(
+            "invalid matching {s:?}, expected 'fuzzy', 'exact', 'prefix', 'suffix' or 'substring'"
+        ))),
+    }
+}
+
 #[pyclass(name = "Config", frozen, from_py_object)]
 #[derive(Debug, Clone)]
 pub struct PyConfig {
@@ -108,42 +145,89 @@ pub struct PyConfig {
     #[pyo3(get)]
     pub sort: bool,
     #[pyo3(get)]
+    pub casing: String,
+    #[pyo3(get)]
+    pub unicode: String,
+    #[pyo3(get)]
+    pub matching: String,
+    #[pyo3(get)]
     pub scoring: PyScoring,
+    inner: frizbee::Config,
 }
 
 #[pymethods]
 impl PyConfig {
     #[new]
-    #[pyo3(signature = (max_typos = Some(0), sort = true, scoring = None))]
-    fn new(max_typos: Option<u16>, sort: bool, scoring: Option<PyScoring>) -> Self {
-        PyConfig {
+    #[pyo3(signature = (
+        max_typos = Some(0),
+        sort = true,
+        scoring = None,
+        casing = "ignore",
+        unicode = "smart",
+        matching = "fuzzy",
+    ))]
+    fn new(
+        max_typos: Option<u16>,
+        sort: bool,
+        scoring: Option<PyScoring>,
+        casing: &str,
+        unicode: &str,
+        matching: &str,
+    ) -> PyResult<Self> {
+        let scoring = scoring.unwrap_or_else(|| {
+            PyScoring::new(None, None, None, None, None, None, None, None, None)
+        });
+        let inner = frizbee::Config {
+            max_typos,
+            casing: parse_casing(casing)?,
+            unicode: parse_unicode(unicode)?,
+            matching: parse_matching(matching)?,
+            sort: if sort {
+                frizbee::SortStrategy::ScoreThenIndexAsc
+            } else {
+                frizbee::SortStrategy::IndexAsc
+            },
+            scoring: (&scoring).into(),
+        };
+        Ok(PyConfig {
             max_typos,
             sort,
-            scoring: scoring.unwrap_or_else(|| {
-                PyScoring::new(None, None, None, None, None, None, None, None, None)
-            }),
-        }
+            casing: casing.to_string(),
+            unicode: unicode.to_string(),
+            matching: matching.to_string(),
+            scoring,
+            inner,
+        })
     }
 
     fn __repr__(&self) -> String {
         format!(
-            "Config(max_typos={}, sort={})",
+            "Config(max_typos={}, sort={}, casing={:?}, unicode={:?}, matching={:?})",
             self.max_typos
                 .map(|t| t.to_string())
                 .unwrap_or("None".to_string()),
             if self.sort { "True" } else { "False" },
+            self.casing,
+            self.unicode,
+            self.matching,
         )
     }
 }
 
 impl From<&PyConfig> for frizbee::Config {
     fn from(c: &PyConfig) -> Self {
-        frizbee::Config {
-            max_typos: c.max_typos,
-            sort: c.sort,
-            scoring: (&c.scoring).into(),
-        }
+        c.inner.clone()
     }
+}
+
+/// Config used when none is passed from Python. Differs from
+/// `frizbee::Config::default()` by ignoring case, matching pre-0.13 behavior.
+fn default_config() -> frizbee::Config {
+    frizbee::Config::default().casing(frizbee::CaseMatching::Ignore)
+}
+
+fn resolve_config(config: Option<&PyConfig>) -> frizbee::Config {
+    config.map(|c| c.into()).unwrap_or_else(default_config)
 }
 
 // ── Match ────────────────────────────────────────────────────────────
@@ -193,7 +277,7 @@ pub struct PyMatchIndices {
     #[pyo3(get)]
     pub exact: bool,
     #[pyo3(get)]
-    pub indices: Vec<usize>,
+    pub indices: Vec<u32>,
 }
 
 #[pymethods]
@@ -224,7 +308,10 @@ impl From<frizbee::MatchIndices> for PyMatchIndices {
 
 #[pyclass(name = "Matcher")]
 pub struct PyMatcher {
-    inner: frizbee::Matcher,
+    // Boxed: `frizbee::Matcher` is over-aligned (64 bytes) for SIMD, which
+    // exceeds the alignment Python guarantees for pyclass object storage.
+    inner: Box<frizbee::Matcher>,
+    needle: String,
 }
 
 #[pymethods]
@@ -232,19 +319,20 @@ impl PyMatcher {
     #[new]
     #[pyo3(signature = (needle, config = None))]
     fn new(needle: &str, config: Option<&PyConfig>) -> Self {
-        let cfg = config.map(|c| c.into()).unwrap_or_default();
+        let cfg = resolve_config(config);
         PyMatcher {
-            inner: frizbee::Matcher::new(needle, &cfg),
+            inner: Box::new(frizbee::Matcher::new(needle, &cfg)),
+            needle: needle.to_string(),
         }
     }
 
     fn set_needle(&mut self, needle: &str) {
-        self.inner.set_needle(needle);
+        self.inner.set_pattern(needle);
+        self.needle = needle.to_string();
     }
 
     fn set_config(&mut self, config: &PyConfig) {
-        let cfg: frizbee::Config = config.into();
-        self.inner.set_config(&cfg);
+        self.inner.set_config(config.into());
     }
 
     #[pyo3(signature = (haystacks))]
@@ -266,7 +354,7 @@ impl PyMatcher {
     }
 
     fn __repr__(&self) -> String {
-        format!("Matcher(needle={:?})", self.inner.needle)
+        format!("Matcher(needle={:?})", self.needle)
     }
 }
 
@@ -279,8 +367,9 @@ pub fn py_match_list(
     haystacks: Vec<String>,
     config: Option<&PyConfig>,
 ) -> Vec<PyMatch> {
-    let cfg = config.map(|c| c.into()).unwrap_or_default();
-    frizbee::match_list(needle, &haystacks, &cfg)
+    let cfg = resolve_config(config);
+    frizbee::Matcher::new(needle, &cfg)
+        .match_list(&haystacks)
         .into_iter()
         .map(PyMatch::from)
         .collect()
@@ -293,8 +382,9 @@ pub fn py_match_list_indices(
     haystacks: Vec<String>,
     config: Option<&PyConfig>,
 ) -> Vec<PyMatchIndices> {
-    let cfg = config.map(|c| c.into()).unwrap_or_default();
-    frizbee::match_list_indices(needle, &haystacks, &cfg)
+    let cfg = resolve_config(config);
+    frizbee::Matcher::new(needle, &cfg)
+        .match_list_indices(&haystacks)
         .into_iter()
         .map(PyMatchIndices::from)
         .collect()
@@ -308,13 +398,14 @@ pub fn py_match_list_parallel(
     config: Option<&PyConfig>,
     threads: Option<usize>,
 ) -> Vec<PyMatch> {
-    let cfg = config.map(|c| c.into()).unwrap_or_default();
+    let cfg = resolve_config(config);
     let num_threads = threads.unwrap_or_else(|| {
         std::thread::available_parallelism()
             .map(|n| n.get())
             .unwrap_or(4)
     });
-    frizbee::match_list_parallel(needle, &haystacks, &cfg, num_threads)
+    frizbee::Matcher::new(needle, &cfg)
+        .match_list_parallel(&haystacks, num_threads)
         .into_iter()
         .map(PyMatch::from)
         .collect()
